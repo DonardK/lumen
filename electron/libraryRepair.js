@@ -1,3 +1,16 @@
+const { stripSeriesMarkers } = require('./episodes')
+
+function normalized(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+}
+
+function repairTitle(title, series) {
+  if (typeof title !== 'string') return title
+  let next = title.replace(/[\s\-–:]+$/, '').trim()
+  if (series) next = stripSeriesMarkers(next).replace(/[\s\-–:]+$/, '').trim()
+  return next || title
+}
+
 function repairDuration(duration, progress) {
   const length = Number(duration)
   const watched = Number(progress)
@@ -12,6 +25,7 @@ function repairEntry(entry) {
     const value = next[key]
     if (typeof value === 'number' && (!Number.isFinite(value) || value < 0)) next[key] = 0
   }
+  next.title = repairTitle(next.title, next.kind === 'series')
   next.durationSeconds = repairDuration(next.durationSeconds, next.progressSeconds)
   if (next.episodeProgress && typeof next.episodeProgress === 'object') {
     const map = {}
@@ -37,9 +51,10 @@ function torrentNameFromCachePath(cachePath) {
 
 function needsMetadata(entry, parsedTitle, expectSeries = false) {
   if (!entry || !entry.posterUrl) return true
-  if (entry.title !== parsedTitle) return true
   if (expectSeries && entry.kind !== 'series') return true
-  return false
+  // A title from TMDB, or a release name with no title of its own, is final.
+  if (entry.tmdbId || !parsedTitle) return false
+  return normalized(entry.title) !== normalized(parsedTitle)
 }
 
 module.exports = {

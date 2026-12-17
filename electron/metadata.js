@@ -1,10 +1,15 @@
 const { stripSeriesMarkers } = require('./episodes')
 
 const TAG_PATTERN =
-  /\b(?:2160p|1080p|720p|576p|480p|360p|4k|uhd(?:[.-]?blu-?ray)?|hdr10\+?|hdr|sdr|10bit|8bit|x264|x265|h\.?\s?264|h\.?\s?265|hevc|av1|xvid|divx|web(?:-?dl|rip)?|bluray|blu-ray|bdrip|brrip|dvdrip|hdtv|hdrip|hdcam|remux|proper|repack|extended(?:[.\s-]+cut)?|unrated|theatrical|director'?s?(?:[.\s-]+cut)|imax|criterion|remastered|dc|amzn|nf|dsnp|hmax|atvp|yts|rarbg|ettv|eztv|galaxyrg|tgx|ddp\d(?:\.\d)?|dd5\.1|dts(?:-hd)?|truehd|atmos|aac\d?(?:\.\d)?|ac3|eac3|6ch|2ch|multi|subs|internal)\b/gi
+  /\b(?:2160p|1080p|720p|576p|480p|360p|4k|uhd(?:[.-]?blu-?ray)?|hdr10\+?|hdr|sdr|10bit|8bit|x264|x265|h\.?\s?264|h\.?\s?265|hevc|av1|xvid|divx|web(?:-?dl|rip)?|bluray|blu-ray|bdrip|brrip|dvdrip|hdtv|hdrip|hdcam|remux|proper|repack|extended(?:[.\s-]+cut)?|unrated|theatrical|director'?s?(?:[.\s-]+cut)|imax|criterion|remastered|dc|dcu|complete|amzn|nf|dsnp|hmax|atvp|yts|rarbg|ettv|eztv|galaxyrg|tgx|ddp?\d{0,2}|dts(?:-hd)?|truehd|atmos|aac\d{0,2}|flac\d{0,2}|ac3|eac3|6ch|2ch|multi|subs|internal)\b/gi
 
 function textBefore(name, index) {
-  return name.slice(0, index).replace(/\s*\($/, '').replace(/\s{2,}/g, ' ').trim()
+  return name
+    .slice(0, index)
+    .replace(/\s*\($/, '')
+    .replace(/[\s-]+$/, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
 }
 
 function chooseYear(name) {
@@ -14,7 +19,9 @@ function chooseYear(name) {
   let match = pattern.exec(name)
   while (match) {
     const year = Number(match[1])
-    if (year <= maxYear) {
+    // "2014-2023" is a range: the second year is not a title boundary.
+    const inRange = /(?:19|20)\d{2}\s*-\s*$/.test(name.slice(0, match.index))
+    if (year <= maxYear && !inRange) {
       const title = textBefore(name, match.index)
       if (title) chosen = { title, year }
     }
@@ -33,7 +40,7 @@ function stripTags(name) {
   let next = name.replace(/\([^)]*\)/g, ' ')
   const tagged = next.replace(TAG_PATTERN, ' ')
   const hadTag = tagged !== next
-  next = tagged.replace(/\s*-\s*[A-Za-z0-9]+$/g, ' ')
+  next = tagged.trim().replace(/\s*-\s*[A-Za-z0-9]+$/g, ' ')
   if (hadTag) {
     next = next.replace(/\s+([A-Za-z0-9]+)$/, (full, token) => (isReleaseGroup(token) ? ' ' : full))
   }
@@ -41,8 +48,7 @@ function stripTags(name) {
 }
 
 function tidyTitle(title) {
-  const next = stripSeriesMarkers(title)
-  return next || title
+  return stripSeriesMarkers(title).replace(/^[\s-]+|[\s-]+$/g, '').trim()
 }
 
 function softenCaps(title) {
@@ -57,6 +63,10 @@ function softenCaps(title) {
 function parseTitleYear(filename) {
   const baseName = String(filename || '').split(/[/\\]/).pop() || String(filename || '')
   let name = baseName.replace(/\.[a-z0-9]{2,4}$/i, '')
+  // Tracker prefixes such as "www.Torrenting.com - ".
+  name = name.replace(/^\s*(?:www\.)?[a-z0-9-]+\.(?:com|org|net|me|to|re|cc|io|tv|xyz|se|ru|info)\s*-\s*/i, '')
+  // Audio layouts like DDP5.1 must not leave a stray "1" once dots become spaces.
+  name = name.replace(/(?<=[A-Za-z]{2,5}\d)\.\d(?!\d)/g, '')
   name = name.replace(/[._]+/g, ' ')
   name = name.replace(/\[[^\]]*]/g, ' ')
   const chosen = chooseYear(name)
@@ -66,7 +76,12 @@ function parseTitleYear(filename) {
   if (yearMatch) {
     name = `${name.slice(0, yearMatch.index)} ${name.slice(yearMatch.index + yearMatch[0].length)}`
   }
-  name = tidyTitle(stripTags(name))
+  const stripped = stripTags(name)
+  name = tidyTitle(stripped)
+  // Only a season marker ("Season 1"): no title to look up.
+  if (!name && stripSeriesMarkers(stripped) === '' && stripped) {
+    return { title: '', year }
+  }
   return {
     title: name || baseName,
     year,
@@ -91,6 +106,17 @@ function searchUrl(title, apiKey, year) {
   search.searchParams.set('include_adult', 'false')
   if (year) search.searchParams.set('year', String(year))
   return search
+}
+
+function normalized(text) {
+  return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, '')
+}
+
+// TMDB ranks "Ted Lasso" above "ted" for the query "Ted". An exact name wins.
+function bestHit(results, title) {
+  const wanted = normalized(title)
+  const exact = (results || []).find((hit) => normalized(hit.title || hit.name) === wanted)
+  return exact || (results && results[0]) || null
 }
 
 function releaseYearOf(hit) {
@@ -122,7 +148,7 @@ async function lookupMovie(title, year, apiKey) {
     const response = await fetch(searchUrl(title, apiKey, year), { signal: controller.signal })
     if (!response.ok) return null
     const body = await response.json()
-    let hit = body.results?.[0] || null
+    let hit = bestHit(body.results, title)
     if (!hit && year) {
       const retry = await fetch(searchUrl(title, apiKey), { signal: controller.signal })
       if (!retry.ok) return null
@@ -190,7 +216,7 @@ async function lookupShow(title, year, season, apiKey) {
     const response = await fetch(tvSearchUrl(title, apiKey, year), { signal: controller.signal })
     if (!response.ok) return null
     const body = await response.json()
-    let hit = body.results?.[0] || null
+    let hit = bestHit(body.results, title)
     if (!hit && year) {
       const retry = await fetch(tvSearchUrl(title, apiKey), { signal: controller.signal })
       if (!retry.ok) return null

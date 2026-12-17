@@ -96,3 +96,18 @@ test('needs metadata when the poster is missing or the title disagrees', () => {
     false,
   )
 })
+
+test('a TMDB title is not refetched on every launch', () => {
+  const show = { title: 'Ted Lasso', posterUrl: 'https://img', tmdbId: 97546, kind: 'series' }
+  assert.equal(needsMetadata(show, 'Ted', true), false)
+  const movie = { title: '(500) Days of Summer', posterUrl: 'https://img', tmdbId: 19913 }
+  assert.equal(needsMetadata(movie, '500 Days of Summer'), false)
+  assert.equal(needsMetadata({ title: 'Monster Class', posterUrl: 'https://img' }, ''), false)
+})
+
+test('repair removes a trailing dash and a season from series titles', () => {
+  assert.equal(repairEntry({ title: 'Invincible -', kind: 'series' }).title, 'Invincible')
+  assert.equal(repairEntry({ title: 'Monster Class Season 1', kind: 'series' }).title, 'Monster Class')
+  assert.equal(repairEntry({ title: 'Season 1', kind: 'series' }).title, 'Season 1')
+  assert.equal(repairEntry({ title: 'Ted 2', kind: 'movie' }).title, 'Ted 2')
+})

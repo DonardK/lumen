@@ -270,3 +270,26 @@ test('lookupMovie skips fetch when the api key is missing', async () => {
   assert.equal(meta.unset, null)
   assert.equal(calls, 0)
 })
+
+test('real library names come out clean', () => {
+  const cases = [
+    ['www.Torrenting.com - It Follows 2015 1080p BluRay x264-nikt0', 'It Follows', 2015],
+    ['www.Torrenting.com - John Wick 2014 PROPER 1080p UHD BluRay DD7 1 HDR x265-CtrlHD', 'John Wick', 2014],
+    ['Batman.Caped.Crusader.S01.COMPLETE.1080p.AMZN.WEB.H264-SuccessfulCrab[TGx]', 'Batman Caped Crusader', null],
+    ['Batman.Caped.Crusader.S02.1080p.WEBRip.10Bit.DDP5.1.x265-NeoNoir', 'Batman Caped Crusader', null],
+    ['Harley.Quinn.S01.COMPLETE.720p.DCU.WEBRip.x264-GalaxyTV[TGx]', 'Harley Quinn', null],
+    ['Invincible - Season 2', 'Invincible', null],
+    ['Ted - Season 1 (2024)', 'Ted', 2024],
+    ['John Wick Chapter 1-4 2014-2023 1080p BluRay HEVC x265 5.1 BONE', 'John Wick Chapter 1-4', 2014],
+    ['Ted.2.2015.EXTENDED.1080p.BluRay.x265-RBG.mp4', 'Ted 2', 2015],
+  ]
+  for (const [name, title, year] of cases) {
+    const parsed = parseTitleYear(name)
+    assert.equal(parsed.title, title, name)
+    assert.equal(parsed.year, year, name)
+  }
+})
+
+test('a release named only by its season has no title of its own', () => {
+  assert.equal(parseTitleYear('Season 1').title, '')
+})
