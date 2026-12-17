@@ -5,6 +5,7 @@ import { MediaCard } from './media-card'
 
 type MediaGridProps = {
   films: Film[]
+  continueFilms: Film[]
   totalCount: number
   currentId: string
   filter: LibraryFilter
@@ -16,6 +17,7 @@ type MediaGridProps = {
 
 const FILTER_LABELS: Record<LibraryFilter, string> = {
   all: 'All',
+  series: 'Series',
   animation: 'Animation',
   'live-action': 'Live action',
   short: 'Shorts',
@@ -24,6 +26,7 @@ const FILTER_LABELS: Record<LibraryFilter, string> = {
 
 export function MediaGrid({
   films,
+  continueFilms,
   totalCount,
   currentId,
   filter,
@@ -33,6 +36,27 @@ export function MediaGrid({
   onToggleWatchlist,
 }: MediaGridProps) {
   return (
+    <>
+    {filter === 'all' && continueFilms.length > 0 && (
+      <section aria-labelledby="continue-heading" className="flex flex-col gap-4">
+        <h2 id="continue-heading" className="text-xl font-semibold tracking-tight">
+          Continue watching
+        </h2>
+        <ul className="flex snap-x gap-4 overflow-x-auto pb-2">
+          {continueFilms.map((film) => (
+            <li key={film.id} className="w-64 shrink-0 snap-start sm:w-72">
+              <MediaCard
+                film={film}
+                isCurrent={film.id === currentId}
+                isInWatchlist={watchlist.has(film.id)}
+                onSelect={() => onSelect(film.id)}
+                onToggleWatchlist={() => onToggleWatchlist(film.id)}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+    )}
     <section aria-labelledby="library-heading" className="flex flex-col gap-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
@@ -101,5 +125,6 @@ export function MediaGrid({
         </div>
       )}
     </section>
+    </>
   )
 }

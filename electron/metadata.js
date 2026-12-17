@@ -1,20 +1,72 @@
+const { stripSeriesMarkers } = require('./episodes')
+
 const TAG_PATTERN =
-  /\b(?:2160p|1080p|720p|576p|480p|360p|4k|uhd|hdr10\+?|hdr|sdr|10bit|8bit|x264|x265|h\.?264|h\.?265|hevc|av1|xvid|divx|web-?dl|webrip|bluray|blu-ray|bdrip|brrip|dvdrip|hdtv|hdrip|hdcam|remux|proper|repack|extended|unrated|theatrical|directors?.cut|amzn|nf|dsnp|hmax|atvp|yts|rarbg|ettv|eztv|galaxyrg|tgx|ddp\d(?:\.\d)?|dd5\.1|dts(?:-hd)?|truehd|atmos|aac\d?(?:\.\d)?|ac3|eac3|6ch|2ch|multi|subs|internal)\b/gi
+  /\b(?:2160p|1080p|720p|576p|480p|360p|4k|uhd(?:[.-]?blu-?ray)?|hdr10\+?|hdr|sdr|10bit|8bit|x264|x265|h\.?\s?264|h\.?\s?265|hevc|av1|xvid|divx|web(?:-?dl|rip)?|bluray|blu-ray|bdrip|brrip|dvdrip|hdtv|hdrip|hdcam|remux|proper|repack|extended(?:[.\s-]+cut)?|unrated|theatrical|director'?s?(?:[.\s-]+cut)|imax|criterion|remastered|dc|amzn|nf|dsnp|hmax|atvp|yts|rarbg|ettv|eztv|galaxyrg|tgx|ddp\d(?:\.\d)?|dd5\.1|dts(?:-hd)?|truehd|atmos|aac\d?(?:\.\d)?|ac3|eac3|6ch|2ch|multi|subs|internal)\b/gi
+
+function textBefore(name, index) {
+  return name.slice(0, index).replace(/\s*\($/, '').replace(/\s{2,}/g, ' ').trim()
+}
+
+function chooseYear(name) {
+  const maxYear = new Date().getFullYear() + 1
+  const pattern = /\b((?:19|20)\d{2})\b/g
+  let chosen = null
+  let match = pattern.exec(name)
+  while (match) {
+    const year = Number(match[1])
+    if (year <= maxYear) {
+      const title = textBefore(name, match.index)
+      if (title) chosen = { title, year }
+    }
+    match = pattern.exec(name)
+  }
+  return chosen
+}
+
+function isReleaseGroup(token) {
+  if (!/^[A-Za-z0-9]{2,}$/.test(token)) return false
+  if (/^[A-Z0-9]{2,}$/.test(token)) return true
+  return /[a-z]/.test(token) && /[A-Z]/.test(token.slice(1))
+}
+
+function stripTags(name) {
+  let next = name.replace(/\([^)]*\)/g, ' ')
+  const tagged = next.replace(TAG_PATTERN, ' ')
+  const hadTag = tagged !== next
+  next = tagged.replace(/\s*-\s*[A-Za-z0-9]+$/g, ' ')
+  if (hadTag) {
+    next = next.replace(/\s+([A-Za-z0-9]+)$/, (full, token) => (isReleaseGroup(token) ? ' ' : full))
+  }
+  return next.replace(/\s{2,}/g, ' ').trim()
+}
+
+function tidyTitle(title) {
+  const next = stripSeriesMarkers(title)
+  return next || title
+}
+
+function softenCaps(title) {
+  const text = String(title || '').trim()
+  const letters = text.replace(/[^A-Za-z]+/g, '')
+  if (letters.length < 2 || letters !== letters.toUpperCase()) return text
+  return text
+    .toLowerCase()
+    .replace(/(^|[^a-z0-9'])([a-z])/g, (_full, sep, ch) => sep + ch.toUpperCase())
+}
 
 function parseTitleYear(filename) {
   const baseName = String(filename || '').split(/[/\\]/).pop() || String(filename || '')
   let name = baseName.replace(/\.[a-z0-9]{2,4}$/i, '')
   name = name.replace(/[._]+/g, ' ')
   name = name.replace(/\[[^\]]*]/g, ' ')
+  const chosen = chooseYear(name)
+  if (chosen) return { title: tidyTitle(chosen.title), year: chosen.year }
   const yearMatch = name.match(/\b((?:19|20)\d{2})\b/)
   const year = yearMatch ? Number(yearMatch[1]) : null
   if (yearMatch) {
     name = `${name.slice(0, yearMatch.index)} ${name.slice(yearMatch.index + yearMatch[0].length)}`
   }
-  name = name.replace(/\([^)]*\)/g, ' ')
-  name = name.replace(TAG_PATTERN, ' ')
-  name = name.replace(/\s*-\s*[A-Za-z0-9]+$/g, ' ')
-  name = name.replace(/\s{2,}/g, ' ').trim()
+  name = tidyTitle(stripTags(name))
   return {
     title: name || baseName,
     year,
@@ -32,21 +84,51 @@ function tagsFor(genres, runtimeMinutes) {
   return tags
 }
 
+function searchUrl(title, apiKey, year) {
+  const search = new URL('https://api.themoviedb.org/3/search/movie')
+  search.searchParams.set('api_key', apiKey)
+  search.searchParams.set('query', title)
+  search.searchParams.set('include_adult', 'false')
+  if (year) search.searchParams.set('year', String(year))
+  return search
+}
+
+function releaseYearOf(hit) {
+  const raw = (hit && (hit.release_date || hit.first_air_date)) || ''
+  return Number(String(raw).slice(0, 4))
+}
+
+function closestHit(results, year) {
+  let best = null
+  let bestDelta = Infinity
+  for (const hit of results || []) {
+    const release = releaseYearOf(hit)
+    if (!release) continue
+    const delta = Math.abs(release - year)
+    if (delta < bestDelta) {
+      best = hit
+      bestDelta = delta
+    }
+  }
+  if (best) return best
+  return (results && results[0]) || null
+}
+
 async function lookupMovie(title, year, apiKey) {
   if (!apiKey || !title) return null
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8000)
   try {
-    const search = new URL('https://api.themoviedb.org/3/search/movie')
-    search.searchParams.set('api_key', apiKey)
-    search.searchParams.set('query', title)
-    search.searchParams.set('include_adult', 'false')
-    if (year) search.searchParams.set('year', String(year))
-
-    const response = await fetch(search, { signal: controller.signal })
+    const response = await fetch(searchUrl(title, apiKey, year), { signal: controller.signal })
     if (!response.ok) return null
     const body = await response.json()
-    const hit = body.results?.[0]
+    let hit = body.results?.[0] || null
+    if (!hit && year) {
+      const retry = await fetch(searchUrl(title, apiKey), { signal: controller.signal })
+      if (!retry.ok) return null
+      const retryBody = await retry.json()
+      hit = closestHit(retryBody.results, year)
+    }
     if (!hit) return null
 
     let overview = hit.overview || ''
@@ -63,8 +145,8 @@ async function lookupMovie(title, year, apiKey) {
       if (detailResponse.ok) {
         const detail = await detailResponse.json()
         overview = detail.overview || overview
-        genre = detail.genres?.[0]?.name || ''
-        director = detail.credits?.crew?.find((person) => person.job === 'Director')?.name || ''
+        genre = softenCaps(detail.genres?.[0]?.name || '')
+        director = softenCaps(detail.credits?.crew?.find((person) => person.job === 'Director')?.name || '')
         runtimeMinutes = Number(detail.runtime) || 0
         tags = tagsFor(detail.genres, runtimeMinutes)
       }
@@ -74,7 +156,7 @@ async function lookupMovie(title, year, apiKey) {
 
     const releaseYear = hit.release_date ? Number(String(hit.release_date).slice(0, 4)) : year
     return {
-      title: hit.title || title,
+      title: softenCaps(hit.title || title),
       year: Number.isFinite(releaseYear) ? releaseYear : year,
       posterUrl: hit.poster_path ? `https://image.tmdb.org/t/p/w780${hit.poster_path}` : '',
       tmdbId: hit.id,
@@ -91,7 +173,101 @@ async function lookupMovie(title, year, apiKey) {
   }
 }
 
+function tvSearchUrl(title, apiKey, year) {
+  const search = new URL('https://api.themoviedb.org/3/search/tv')
+  search.searchParams.set('api_key', apiKey)
+  search.searchParams.set('query', title)
+  search.searchParams.set('include_adult', 'false')
+  if (year) search.searchParams.set('first_air_date_year', String(year))
+  return search
+}
+
+async function lookupShow(title, year, season, apiKey) {
+  if (!apiKey || !title) return null
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 8000)
+  try {
+    const response = await fetch(tvSearchUrl(title, apiKey, year), { signal: controller.signal })
+    if (!response.ok) return null
+    const body = await response.json()
+    let hit = body.results?.[0] || null
+    if (!hit && year) {
+      const retry = await fetch(tvSearchUrl(title, apiKey), { signal: controller.signal })
+      if (!retry.ok) return null
+      const retryBody = await retry.json()
+      hit = closestHit(retryBody.results, year)
+    }
+    if (!hit) return null
+
+    let overview = hit.overview || ''
+    let genre = ''
+    let director = ''
+    let tags = ['live-action']
+    let runtimeMinutes = 0
+    let episodes = []
+
+    try {
+      const detailUrl = new URL(`https://api.themoviedb.org/3/tv/${hit.id}`)
+      detailUrl.searchParams.set('api_key', apiKey)
+      const detailResponse = await fetch(detailUrl, { signal: controller.signal })
+      if (detailResponse.ok) {
+        const detail = await detailResponse.json()
+        overview = detail.overview || overview
+        genre = softenCaps(detail.genres?.[0]?.name || '')
+        director = softenCaps(detail.created_by?.[0]?.name || '')
+        runtimeMinutes = Number(detail.episode_run_time?.[0]) || 0
+        tags = tagsFor(detail.genres, runtimeMinutes)
+      }
+    } catch {
+      // Poster and title from search are enough when details fail.
+    }
+
+    if (season) {
+      try {
+        const seasonUrl = new URL(`https://api.themoviedb.org/3/tv/${hit.id}/season/${season}`)
+        seasonUrl.searchParams.set('api_key', apiKey)
+        const seasonResponse = await fetch(seasonUrl, { signal: controller.signal })
+        if (seasonResponse.ok) {
+          const seasonBody = await seasonResponse.json()
+          episodes = (seasonBody.episodes || [])
+            .map((episode) => ({
+              episode: Number(episode.episode_number) || 0,
+              title: softenCaps(episode.name || ''),
+              runtimeMinutes: Number(episode.runtime) || 0,
+            }))
+            .filter((episode) => episode.episode > 0)
+          const match = episodes.find((episode) => episode.runtimeMinutes > 0)
+          if (match) runtimeMinutes = match.runtimeMinutes
+        }
+      } catch {
+        // The show poster still works when the season request fails.
+      }
+    }
+
+    const airYear = releaseYearOf(hit)
+    return {
+      title: softenCaps(hit.name || title),
+      year: Number.isFinite(airYear) && airYear ? airYear : year,
+      posterUrl: hit.poster_path ? `https://image.tmdb.org/t/p/w780${hit.poster_path}` : '',
+      tmdbId: hit.id,
+      overview,
+      genre,
+      director,
+      tags,
+      runtimeMinutes,
+      season: season || null,
+      episodes,
+      kind: 'series',
+    }
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 module.exports = {
   parseTitleYear,
   lookupMovie,
+  lookupShow,
 }

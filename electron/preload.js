@@ -10,6 +10,12 @@ contextBridge.exposeInMainWorld('api', {
   addTorrent(input) {
     return ipcRenderer.invoke('torrent:add', input)
   },
+  searchReleases(query) {
+    return ipcRenderer.invoke('search:query', query)
+  },
+  openSearchResult(id) {
+    return ipcRenderer.invoke('search:open', id)
+  },
   selectFile(infoHash, fileIndex) {
     return ipcRenderer.invoke('torrent:select-file', infoHash, fileIndex)
   },
@@ -47,6 +53,9 @@ contextBridge.exposeInMainWorld('api', {
   getSettings() {
     return ipcRenderer.invoke('settings:get')
   },
+  getPhoneLinks() {
+    return ipcRenderer.invoke('phone:links')
+  },
   updateSettings(partial) {
     return ipcRenderer.invoke('settings:set', partial)
   },
@@ -61,5 +70,14 @@ contextBridge.exposeInMainWorld('api', {
   },
   onTorrentError(listener) {
     return subscribe('torrent:error', listener)
+  },
+  onLibraryUpdated(listener) {
+    return subscribe('library:updated', listener)
+  },
+  onSubtitles(listener) {
+    return subscribe('subtitles:ready', listener)
+  },
+  onPlaybackClock(listener) {
+    return subscribe('playback:clock', listener)
   },
 })

@@ -1,17 +1,24 @@
 import { Bookmark, BookmarkCheck, Check, Play, Share2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { mediaUrl } from '@/lib/assets'
-import type { Film } from '@/lib/films'
+import { episodeLine, type Film } from '@/lib/films'
 import { formatRuntime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
+type UpNextCard = {
+  title: string
+  subtitle: string
+  poster: string
+}
+
 type NowPlayingDetailsProps = {
   film: Film
-  upNext: Film | null
+  upNext: UpNextCard | null
   isInWatchlist: boolean
   onToggleWatchlist: () => void
   onPlayNext: () => void
   onRemove: () => void
+  onShowEpisodes?: () => void
 }
 
 export function NowPlayingDetails({
@@ -21,13 +28,16 @@ export function NowPlayingDetails({
   onToggleWatchlist,
   onPlayNext,
   onRemove,
+  onShowEpisodes,
 }: NowPlayingDetailsProps) {
   const [copied, setCopied] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
   const chips = [
     film.year ? String(film.year) : '',
-    film.durationSeconds ? formatRuntime(film.durationSeconds) : '',
+    episodeLine(film),
+    film.durationSeconds >= 1 ? formatRuntime(film.durationSeconds) : '',
     film.genre,
-    film.director ? `Dir. ${film.director}` : '',
+    film.director ? (film.kind === 'series' ? film.director : `Dir. ${film.director}`) : '',
   ].filter(Boolean)
 
   async function share() {
@@ -71,6 +81,15 @@ export function NowPlayingDetails({
           </p>
         ) : null}
         <div className="flex flex-wrap gap-2">
+          {onShowEpisodes && (
+            <button
+              type="button"
+              onClick={onShowEpisodes}
+              className="flex h-10 items-center gap-2 rounded-full bg-glass-strong px-4 text-sm font-medium text-foreground transition-colors hover:bg-foreground/15"
+            >
+              Episodes
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleWatchlist}
@@ -104,11 +123,21 @@ export function NowPlayingDetails({
           {film.magnetURI && (
             <button
               type="button"
-              onClick={onRemove}
-              className="flex h-10 items-center gap-2 rounded-full bg-glass-strong px-4 text-sm font-medium text-foreground transition-colors hover:bg-foreground/15"
+              onClick={() => {
+                // Remove deletes the downloaded files, so the first click only arms it.
+                if (confirmRemove) onRemove()
+                else setConfirmRemove(true)
+              }}
+              onBlur={() => setConfirmRemove(false)}
+              className={cn(
+                'flex h-10 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors',
+                confirmRemove
+                  ? 'bg-destructive text-white hover:bg-destructive/90'
+                  : 'bg-glass-strong text-foreground hover:bg-foreground/15',
+              )}
             >
               <Trash2 className="size-4" aria-hidden="true" />
-              Remove
+              <span aria-live="polite">{confirmRemove ? 'Click again to delete' : 'Remove'}</span>
             </button>
           )}
         </div>
@@ -137,11 +166,9 @@ export function NowPlayingDetails({
               Up next
             </span>
             <span className="truncate font-medium">{upNext.title}</span>
-            <span className="text-sm text-muted-foreground">
-              {[upNext.genre || 'Movie', upNext.durationSeconds ? formatRuntime(upNext.durationSeconds) : '']
-                .filter(Boolean)
-                .join(' · ')}
-            </span>
+            {upNext.subtitle ? (
+              <span className="text-sm text-muted-foreground">{upNext.subtitle}</span>
+            ) : null}
           </div>
         </button>
       )}

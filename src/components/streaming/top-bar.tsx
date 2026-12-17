@@ -70,14 +70,14 @@ export function TopBar({
                 onSubmit(text)
               }
             }}
-            placeholder="Paste a magnet link or .torrent URL  ( / )"
+            placeholder="Search a title, or paste a magnet  ( / )"
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
           />
         </label>
         <button
           type="submit"
           disabled={busy || value.trim() === ''}
-          aria-label="Play magnet link"
+          aria-label="Search or play"
           className="glass-subtle flex size-11 shrink-0 items-center justify-center rounded-full text-foreground transition-colors hover:text-primary disabled:opacity-40"
         >
           {busy ? (

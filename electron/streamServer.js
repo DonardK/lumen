@@ -1,4 +1,4 @@
-const SIMILAR_SIZE_RATIO = 0.7
+const { presentVideos } = require('./episodes')
 
 const VIDEO_EXTENSIONS = new Set([
   '.mp4',
@@ -55,17 +55,7 @@ function chooseVideoFiles(torrent) {
     error.code = 'no-playable-file'
     throw error
   }
-
-  const largest = videos[0]
-  const similar = videos.filter((entry) => entry.length >= largest.length * SIMILAR_SIZE_RATIO)
-  const needsSelection = similar.length > 1
-  const chosen = needsSelection ? similar : [largest]
-
-  return {
-    needsSelection,
-    suggestedFileIndex: largest.index,
-    files: chosen.map(({ index, name, length }) => ({ index, name, length })),
-  }
+  return presentVideos(torrent.name || '', videos)
 }
 
 function pieceRange(torrent, file) {

@@ -9,6 +9,7 @@ export function formatTime(totalSeconds: number) {
 }
 
 export function formatRuntime(totalSeconds: number) {
+  if (totalSeconds >= 1 && totalSeconds < 60) return '<1 min'
   const minutes = Math.round(totalSeconds / 60)
   return `${minutes} min`
 }

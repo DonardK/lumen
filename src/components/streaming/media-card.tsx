@@ -23,9 +23,10 @@ export function MediaCard({
     film.durationSeconds > 0
       ? Math.min(100, (film.progressSeconds / film.durationSeconds) * 100)
       : 0
+  const remaining = film.durationSeconds - film.progressSeconds
   const timeLeft =
-    film.progressSeconds > 5 && !isCurrent && film.durationSeconds > film.progressSeconds
-      ? `${formatRuntime(film.durationSeconds - film.progressSeconds)} left`
+    film.progressSeconds > 5 && !isCurrent && remaining >= 1
+      ? `${formatRuntime(remaining)} left`
       : null
 
   return (
@@ -56,9 +57,11 @@ export function MediaCard({
           </span>
         ) : null}
 
-        <span className="glass-subtle absolute right-2.5 bottom-2.5 rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums">
-          {formatTime(film.durationSeconds)}
-        </span>
+        {film.durationSeconds >= 1 && (
+          <span className="glass-subtle absolute right-2.5 bottom-2.5 rounded-md px-1.5 py-0.5 font-mono text-xs tabular-nums">
+            {formatTime(film.durationSeconds)}
+          </span>
+        )}
 
         {progress > 0 && (
           <span className="absolute inset-x-0 bottom-0 h-1 bg-foreground/20">
@@ -79,7 +82,17 @@ export function MediaCard({
             </button>
           </h3>
           <p className="truncate text-sm text-muted-foreground">
-            {[film.year || null, film.genre || 'Movie', film.durationSeconds ? formatRuntime(film.durationSeconds) : null, timeLeft]
+            {[
+              film.year || null,
+              film.kind === 'series'
+                ? film.season
+                  ? `Season ${film.season}`
+                  : 'Series'
+                : film.genre || 'Movie',
+              film.kind === 'series' ? film.genre || null : null,
+              film.durationSeconds >= 1 ? formatRuntime(film.durationSeconds) : null,
+              timeLeft,
+            ]
               .filter(Boolean)
               .join(' · ')}
           </p>

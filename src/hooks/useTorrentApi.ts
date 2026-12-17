@@ -2,8 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import type {
   ApiError,
   LibraryEntry,
+  PlaybackClock,
   ProgressPayload,
   Settings,
+  SubtitlePayload,
   TorrentStats,
 } from '@/types'
 
@@ -11,6 +13,9 @@ const EMPTY_SETTINGS: Settings = {
   cacheDir: '',
   keepCacheOnClose: true,
   tmdbApiKey: '',
+  opensubtitlesApiKey: '',
+  prowlarrUrl: '',
+  prowlarrApiKey: '',
 }
 
 export function useTorrentApi() {
@@ -21,6 +26,8 @@ export function useTorrentApi() {
   const [lastError, setLastError] = useState<{ infoHash: string; error: ApiError } | null>(
     null,
   )
+  const [subtitle, setSubtitle] = useState<SubtitlePayload | null>(null)
+  const [mediaClock, setMediaClock] = useState<PlaybackClock | null>(null)
   useEffect(() => {
     const api = window.api
     if (!api) return
@@ -28,7 +35,7 @@ export function useTorrentApi() {
     void Promise.all([api.getLibrary(), api.getWatchlist(), api.getSettings()]).then(
       ([nextLibrary, nextWatchlist, nextSettings]) => {
         if (cancelled) return
-        setLibrary(nextLibrary)
+        setLibrary((prev) => ({ ...nextLibrary, ...prev }))
         setWatchlist(nextWatchlist)
         setSettings(nextSettings)
       },
@@ -37,16 +44,50 @@ export function useTorrentApi() {
       setStatsByHash((prev) => ({ ...prev, [stats.infoHash]: stats }))
     })
     const offError = api.onTorrentError((payload) => setLastError(payload))
+    const offUpdated = api.onLibraryUpdated(({ infoHash, entry }) => {
+      setLibrary((prev) => ({ ...prev, [infoHash]: entry }))
+    })
+    const offSubtitles = api.onSubtitles((payload) => setSubtitle(payload))
+    const offClock = api.onPlaybackClock
+      ? api.onPlaybackClock((payload) => setMediaClock(payload))
+      : () => {}
     return () => {
       cancelled = true
       offStats()
       offError()
+      offUpdated()
+      offSubtitles()
+      offClock()
     }
   }, [])
 
   const rememberEntry = useCallback((infoHash: string, entry: LibraryEntry) => {
     setLibrary((prev) => ({ ...prev, [infoHash]: entry }))
   }, [])
+
+  const searchReleases = useCallback(async (query: string) => {
+    const api = window.api
+    if (!api) {
+      return {
+        ok: false as const,
+        error: { code: 'unknown', message: 'Search runs in the Lumen window.' },
+      }
+    }
+    return api.searchReleases(query)
+  }, [])
+
+  const openSearchResult = useCallback(async (id: string) => {
+    const api = window.api
+    if (!api) {
+      return {
+        ok: false as const,
+        error: { code: 'unknown', message: 'Search runs in the Lumen window.' },
+      }
+    }
+    const result = await api.openSearchResult(id)
+    if (result.ok) rememberEntry(result.infoHash, result.entry)
+    return result
+  }, [rememberEntry])
 
   const addTorrent = useCallback(
     async (input: string) => {
@@ -122,6 +163,13 @@ export function useTorrentApi() {
     setLibrary((prev) => {
       const entry = prev[payload.infoHash]
       if (!entry) return prev
+      const key = String(payload.fileIndex)
+      const map = { ...(entry.episodeProgress || {}) }
+      const previous = map[key]
+      map[key] = {
+        progressSeconds: payload.currentTime,
+        durationSeconds: payload.duration || previous?.durationSeconds || 0,
+      }
       return {
         ...prev,
         [payload.infoHash]: {
@@ -130,6 +178,9 @@ export function useTorrentApi() {
           progressSeconds: payload.currentTime,
           durationSeconds: payload.duration || entry.durationSeconds,
           lastWatchedAt: new Date().toISOString(),
+          season: payload.season || entry.season,
+          episode: payload.episode || entry.episode,
+          episodeProgress: map,
         },
       }
     })
@@ -154,7 +205,14 @@ export function useTorrentApi() {
     return window.api?.getPathForFile(file) || ''
   }, [])
 
+  const getPhoneLinks = useCallback(async () => {
+    if (!window.api?.getPhoneLinks) return []
+    const links = await window.api.getPhoneLinks()
+    return Array.isArray(links) ? links : []
+  }, [])
+
   const clearError = useCallback(() => setLastError(null), [])
+  const clearSubtitle = useCallback(() => setSubtitle(null), [])
 
   return {
     library,
@@ -162,8 +220,13 @@ export function useTorrentApi() {
     settings,
     statsByHash,
     lastError,
+    subtitle,
+    mediaClock,
     clearError,
+    clearSubtitle,
     addTorrent,
+    searchReleases,
+    openSearchResult,
     selectFile,
     removeTorrent,
     removeLibraryEntry,
@@ -173,6 +236,7 @@ export function useTorrentApi() {
     flushProgress,
     pickTorrentFile,
     pickCacheDir,
+    getPhoneLinks,
     getPathForFile,
   }
 }

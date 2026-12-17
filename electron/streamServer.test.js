@@ -17,7 +17,9 @@ test('chooseVideoFiles picks the largest video when others are much smaller', ()
   const result = chooseVideoFiles(torrent)
   assert.equal(result.needsSelection, false)
   assert.equal(result.suggestedFileIndex, 1)
-  assert.deepEqual(result.files, [{ index: 1, name: 'Movie.mkv', length: 1_000_000_000 }])
+  assert.deepEqual(result.files, [
+    { index: 1, name: 'Movie.mkv', length: 1_000_000_000, label: 'Movie' },
+  ])
 })
 
 test('chooseVideoFiles flags similar-size videos for selection', () => {
@@ -57,7 +59,9 @@ test('chooseVideoFiles excludes sample-prefixed files', () => {
   const result = chooseVideoFiles(torrent)
   assert.equal(result.needsSelection, false)
   assert.equal(result.suggestedFileIndex, 1)
-  assert.deepEqual(result.files, [{ index: 1, name: 'Movie/Movie.mkv', length: 1_000_000 }])
+  assert.deepEqual(result.files, [
+    { index: 1, name: 'Movie/Movie.mkv', length: 1_000_000, label: 'Movie' },
+  ])
 })
 
 test('chooseVideoFiles excludes non-video extensions', () => {
@@ -70,7 +74,9 @@ test('chooseVideoFiles excludes non-video extensions', () => {
     ],
   }
   const result = chooseVideoFiles(torrent)
-  assert.deepEqual(result.files, [{ index: 0, name: 'Movie.mp4', length: 500_000 }])
+  assert.deepEqual(result.files, [
+    { index: 0, name: 'Movie.mp4', length: 500_000, label: 'Movie' },
+  ])
 })
 
 function fakeTorrent(count, files) {

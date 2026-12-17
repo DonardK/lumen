@@ -1,9 +1,10 @@
-import { FolderOpen } from 'lucide-react'
+import { Check, FolderOpen } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Settings } from '@/types'
 
 type SettingsPanelProps = {
   settings: Settings
+  phoneLinks: string[]
   onChange: (partial: Partial<Settings>) => void
   onBrowseCacheDir: () => Promise<string>
   onClose: () => void
@@ -11,12 +12,19 @@ type SettingsPanelProps = {
 
 export function SettingsPanel({
   settings,
+  phoneLinks,
   onChange,
   onBrowseCacheDir,
   onClose,
 }: SettingsPanelProps) {
   const [cacheDir, setCacheDir] = useState(settings.cacheDir)
   const [tmdbApiKey, setTmdbApiKey] = useState(settings.tmdbApiKey)
+  const [opensubtitlesApiKey, setOpensubtitlesApiKey] = useState(
+    settings.opensubtitlesApiKey || '',
+  )
+  const [prowlarrUrl, setProwlarrUrl] = useState(settings.prowlarrUrl || '')
+  const [prowlarrApiKey, setProwlarrApiKey] = useState(settings.prowlarrApiKey || '')
+  const [copiedLink, setCopiedLink] = useState('')
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -43,7 +51,7 @@ export function SettingsPanel({
         onClick={onClose}
       />
       <form
-        className="glass relative flex w-full max-w-md flex-col gap-4 rounded-3xl p-5 duration-300 animate-in fade-in zoom-in-95 slide-in-from-bottom-4 motion-reduce:animate-none"
+        className="glass relative flex max-h-[85dvh] w-full max-w-md flex-col gap-4 overflow-auto rounded-3xl p-5 duration-300 animate-in fade-in zoom-in-95 slide-in-from-bottom-4 motion-reduce:animate-none"
         onSubmit={(event) => {
           event.preventDefault()
           onClose()
@@ -56,6 +64,41 @@ export function SettingsPanel({
           <p className="text-sm text-muted-foreground">
             Saved movies keep their downloaded pieces so playback can resume.
           </p>
+        </div>
+
+        <div className="flex flex-col gap-2 rounded-2xl border border-glass-border bg-background/30 p-3">
+          <p className="text-sm font-medium">Watch on your phone</p>
+          <p className="text-xs text-muted-foreground">
+            Same Wi-Fi. Use the 192.168 address. The link changes every time Lumen starts.
+          </p>
+          {phoneLinks.length > 0 ? (
+            phoneLinks.map((link) => (
+              <div key={link} className="flex items-start gap-2">
+                <p className="min-w-0 flex-1 break-all font-mono text-xs text-foreground">{link}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(link).then(() => {
+                      setCopiedLink(link)
+                      window.setTimeout(() => setCopiedLink(''), 1600)
+                    })
+                  }}
+                  className="shrink-0 rounded-full bg-glass-strong px-3 py-1 text-xs font-medium"
+                >
+                  {copiedLink === link ? (
+                    <span className="flex items-center gap-1">
+                      <Check className="size-3" aria-hidden="true" />
+                      Copied
+                    </span>
+                  ) : (
+                    'Copy'
+                  )}
+                </button>
+              </div>
+            ))
+          ) : (
+            <p className="text-xs text-muted-foreground">The phone link appears while Lumen is running.</p>
+          )}
         </div>
 
         <label className="flex flex-col gap-1.5 text-sm">
@@ -107,6 +150,60 @@ export function SettingsPanel({
             onChange={(event) => {
               setTmdbApiKey(event.target.value)
               onChange({ tmdbApiKey: event.target.value })
+            }}
+            className="h-10 rounded-xl border border-glass-border bg-background/40 px-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5 text-sm">
+          Prowlarr address
+          <input
+            value={prowlarrUrl}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="http://127.0.0.1:9696"
+            onChange={(event) => {
+              setProwlarrUrl(event.target.value)
+              onChange({ prowlarrUrl: event.target.value.trim() })
+            }}
+            className="h-10 rounded-xl border border-glass-border bg-background/40 px-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1.5 text-sm">
+          Prowlarr API key
+          <input
+            type="password"
+            value={prowlarrApiKey}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={
+              settings.prowlarrConfigured && !settings.prowlarrApiKey
+                ? 'Saved on this PC'
+                : 'Settings, General, API Key in Prowlarr'
+            }
+            onChange={(event) => {
+              setProwlarrApiKey(event.target.value)
+              onChange({ prowlarrApiKey: event.target.value })
+            }}
+            className="h-10 rounded-xl border border-glass-border bg-background/40 px-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
+          />
+          <span className="text-xs text-muted-foreground">
+            Used only to look up a magnet. Lumen does not send the download to another app.
+          </span>
+        </label>
+
+        <label className="flex flex-col gap-1.5 text-sm">
+          OpenSubtitles API key
+          <input
+            type="password"
+            value={opensubtitlesApiKey}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="For English subtitles when the file has none"
+            onChange={(event) => {
+              setOpensubtitlesApiKey(event.target.value)
+              onChange({ opensubtitlesApiKey: event.target.value })
             }}
             className="h-10 rounded-xl border border-glass-border bg-background/40 px-3 text-sm outline-none focus-visible:outline-2 focus-visible:outline-ring"
           />

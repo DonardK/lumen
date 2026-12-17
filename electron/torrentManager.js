@@ -7,11 +7,27 @@ const {
   directStreamUrl,
   prioritizePlayback,
 } = require('./streamServer')
+const { fetchEnglishSubtitle, movieHash, subtitleQueryForFile } = require('./opensubtitles')
+const { loadEnglishSubtitle, parseVtt, srtToVtt } = require('./subtitles')
 const { TranscodeServer, probeFile } = require('./transcodeServer')
 
 const MAGNET_PATTERN = /^magnet:\?xt=urn:btih:[a-zA-Z0-9]{32,40}/
 const NO_PEERS =
   'No peers found after 20 seconds. This torrent may be dead, or the network is blocking DHT.'
+// WebTorrent 1.9 asks router.bittorrent.com and router.utorrent.com first.
+// Those hosts no longer answer, and dht.transmissionbt.com answers with
+// unusable nodes, so a magnet with no live tracker never sees a peer.
+// libtorrent's bootstrap still returns a real routing table. Stremio uses it.
+const DHT_BOOTSTRAP = ['dht.libtorrent.org:25401']
+// Added only to public torrents. Private torrents keep their own announce list.
+const PUBLIC_TRACKERS = [
+  'udp://tracker.opentrackr.org:1337/announce',
+  'udp://open.stealth.si:80/announce',
+  'udp://tracker.torrent.eu.org:451/announce',
+  'udp://explodie.org:6969/announce',
+  'udp://exodus.desync.com:6969/announce',
+  'https://tracker.tamersunion.org:443/announce',
+]
 const NO_VIDEO = 'This torrent does not contain a playable video file.'
 const INVALID_LINK =
   'That does not look like a magnet link. Paste a magnet:?xt=urn:btih:… link, a .torrent URL, or drop a .torrent file.'
@@ -60,11 +76,13 @@ function cacheFolder(torrent) {
 }
 
 class TorrentManager {
-  constructor({ getCacheDir, send }) {
+  constructor({ getCacheDir, send, getSubtitleContext }) {
     this.getCacheDir = getCacheDir
     this.send = send
+    this.getSubtitleContext = getSubtitleContext || (() => ({}))
+    global.WEBTORRENT_ANNOUNCE = PUBLIC_TRACKERS
     this.client = new WebTorrent({
-      dht: true,
+      dht: { bootstrap: DHT_BOOTSTRAP },
       utp: false,
       webSeeds: true,
     })
@@ -77,6 +95,14 @@ class TorrentManager {
         this.send('torrent:error', {
           infoHash,
           error: { code: 'ffmpeg', message },
+        })
+      },
+      onMediaStart: (infoHash, fileIndex, actualStart, requested) => {
+        this.send('playback:clock', {
+          infoHash,
+          fileIndex,
+          actualStart,
+          requested,
         })
       },
     })
@@ -182,22 +208,101 @@ class TorrentManager {
     this.activeFile.set(torrent.infoHash, file)
 
     const duration = probe.duration
+    const directPort = await this.direct.ensure(torrent)
+    const inputUrl = directStreamUrl(directPort, fileIndex)
+    this._prepareSubtitles(torrent, file, probe, inputUrl, fileIndex)
     if (probe.mode === 'direct') {
-      const port = await this.direct.ensure(torrent)
       return {
         mode: 'direct',
-        streamUrl: directStreamUrl(port, fileIndex),
+        delivery: 'direct',
+        streamUrl: inputUrl,
         duration,
       }
     }
 
     const port = await this.transcode.ensure()
-    this.transcode.register(torrent.infoHash, fileIndex, { file, probe })
+    this.transcode.register(torrent.infoHash, fileIndex, {
+      file,
+      probe,
+      inputUrl,
+      prepareSeek: (seconds) => this._prioritizeTime(torrent, file, seconds, duration),
+    })
     return {
       mode: 'transcode',
+      delivery: probe.delivery || 'transcode',
       streamUrl: this.transcode.streamUrl(torrent.infoHash, fileIndex),
       duration,
     }
+  }
+
+  _prioritizeTime(torrent, file, seconds, duration) {
+    const pieceLength = torrent.pieceLength || 1
+    const last = Math.max(0, torrent.pieces.length - 1)
+    const ratio =
+      duration > 0 ? Math.min(0.995, Math.max(0, Number(seconds) / duration)) : 0
+    const byte = file.offset + Math.floor(file.length * ratio)
+    const piece = Math.min(last, Math.max(0, Math.floor(byte / pieceLength)))
+    try {
+      file.select()
+    } catch {
+      // The file is already selected.
+    }
+    if (typeof torrent.critical === 'function') {
+      torrent.critical(Math.max(0, piece - 1), Math.min(last, piece + 12))
+    }
+  }
+
+  _prepareSubtitles(torrent, file, probe, inputUrl, fileIndex) {
+    const token = (this.subtitleToken || 0) + 1
+    this.subtitleToken = token
+    const infoHash = torrent.infoHash
+    let queryLabel = 'English'
+    loadEnglishSubtitle({
+      files: torrent.files,
+      videoFile: file,
+      embeddedTracks: probe.subtitles || [],
+      inputUrl,
+    })
+      .catch((error) => {
+        console.error('[subtitles]', error)
+        return ''
+      })
+      .then(async (vtt) => {
+        if (this.subtitleToken !== token) return ''
+        if (vtt) return vtt
+        const context = this.getSubtitleContext(infoHash) || {}
+        if (!context.apiKey) return ''
+        const query = subtitleQueryForFile({
+          fileName: file.path || file.name,
+          torrentName: torrent.name,
+          context,
+        })
+        if (query && torrent.path && file.path) {
+          const hashed = movieHash(path.join(torrent.path, file.path), file.length)
+          if (hashed) {
+            query.moviehash = hashed.hash
+            query.moviebytesize = hashed.size
+          }
+        }
+        const downloaded = await fetchEnglishSubtitle(query, context.apiKey)
+        if (!downloaded) return ''
+        queryLabel = query?.episode ? `English · S${query.season} E${query.episode}` : 'English'
+        return downloaded.includes('WEBVTT') ? downloaded : srtToVtt(downloaded)
+      })
+      .then((vtt) => {
+        if (!vtt || this.subtitleToken !== token) return
+        const cues = parseVtt(vtt)
+        if (cues.length === 0) return
+        this.send('subtitles:ready', {
+          infoHash,
+          fileIndex,
+          label: queryLabel,
+          cues,
+        })
+      })
+      .catch((error) => {
+        console.error('[subtitles]', error)
+      })
   }
 
   remove(infoHash, { deleteFiles }) {
@@ -210,6 +315,12 @@ class TorrentManager {
     return new Promise((resolve) => {
       this.client.remove(infoHash, { destroyStore: Boolean(deleteFiles) }, () => resolve())
     })
+  }
+
+  isMediaPort(port) {
+    if (!port) return false
+    if (port === this.transcode.port) return true
+    return [...this.direct.servers.values()].some((entry) => entry.port === port)
   }
 
   has(infoHash) {
@@ -357,4 +468,6 @@ module.exports = {
   TorrentManager,
   classifyInput,
   MAGNET_PATTERN,
+  DHT_BOOTSTRAP,
+  PUBLIC_TRACKERS,
 }

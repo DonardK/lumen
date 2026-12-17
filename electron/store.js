@@ -16,6 +16,10 @@ const LIBRARY_FIELDS = [
   'genre',
   'director',
   'tags',
+  'kind',
+  'season',
+  'episode',
+  'episodeProgress',
 ]
 
 function isHexHash(value) {
@@ -32,6 +36,9 @@ function createStore(defaultCacheDir) {
         cacheDir: defaultCacheDir,
         keepCacheOnClose: true,
         tmdbApiKey: '',
+        opensubtitlesApiKey: '',
+        prowlarrUrl: '',
+        prowlarrApiKey: '',
       },
       window: {
         width: 1280,
@@ -44,6 +51,20 @@ function createStore(defaultCacheDir) {
   return {
     getLibrary() {
       return store.get('library') || {}
+    },
+
+    repairAll(fn) {
+      const library = store.get('library') || {}
+      const next = {}
+      let changed = false
+      for (const hash of Object.keys(library)) {
+        const entry = library[hash]
+        const repaired = fn(entry)
+        next[hash] = repaired
+        if (JSON.stringify(entry) !== JSON.stringify(repaired)) changed = true
+      }
+      if (changed) store.set('library', next)
+      return next
     },
 
     getSettings() {
@@ -96,7 +117,7 @@ function createStore(defaultCacheDir) {
       return removed
     },
 
-    saveProgress(infoHash, fileIndex, currentTime, duration) {
+    saveProgress(infoHash, fileIndex, currentTime, duration, markers = {}) {
       const hash = String(infoHash || '').toLowerCase()
       const library = store.get('library') || {}
       const entry = library[hash]
@@ -104,6 +125,17 @@ function createStore(defaultCacheDir) {
       entry.fileIndex = Number.isInteger(fileIndex) ? fileIndex : entry.fileIndex
       entry.progressSeconds = Math.max(0, Number(currentTime) || 0)
       if (Number(duration) > 0) entry.durationSeconds = Number(duration)
+      if (Number.isInteger(markers.season) && markers.season > 0) entry.season = markers.season
+      if (Number.isInteger(markers.episode) && markers.episode > 0) entry.episode = markers.episode
+      const key = String(entry.fileIndex)
+      const map = { ...(entry.episodeProgress || {}) }
+      const previous = map[key] || {}
+      map[key] = {
+        progressSeconds: entry.progressSeconds,
+        durationSeconds:
+          Number(duration) > 0 ? Number(duration) : Number(previous.durationSeconds) || 0,
+      }
+      entry.episodeProgress = map
       entry.lastWatchedAt = new Date().toISOString()
       library[hash] = entry
       store.set('library', library)
@@ -149,6 +181,15 @@ function createStore(defaultCacheDir) {
       }
       if (typeof partial.tmdbApiKey === 'string') {
         next.tmdbApiKey = partial.tmdbApiKey.trim()
+      }
+      if (typeof partial.opensubtitlesApiKey === 'string') {
+        next.opensubtitlesApiKey = partial.opensubtitlesApiKey.trim()
+      }
+      if (typeof partial.prowlarrUrl === 'string') {
+        next.prowlarrUrl = partial.prowlarrUrl.trim()
+      }
+      if (typeof partial.prowlarrApiKey === 'string') {
+        next.prowlarrApiKey = partial.prowlarrApiKey.trim()
       }
       store.set('settings', next)
       return next

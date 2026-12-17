@@ -10,10 +10,20 @@ export type ApiError = {
   message: string
 }
 
+export type MediaKind = 'movie' | 'series'
+
+export type EpisodeProgress = {
+  progressSeconds: number
+  durationSeconds: number
+}
+
 export type TorrentFileInfo = {
   index: number
   name: string
   length: number
+  label?: string
+  season?: number
+  episode?: number
 }
 
 export type FilmTag = 'animation' | 'live-action' | 'short'
@@ -34,13 +44,33 @@ export type LibraryEntry = {
   genre?: string
   director?: string
   tags?: FilmTag[]
+  kind?: MediaKind
+  season?: number | null
+  episode?: number | null
+  episodeProgress?: Record<string, EpisodeProgress>
 }
 
 export type Settings = {
   cacheDir: string
   keepCacheOnClose: boolean
   tmdbApiKey: string
+  opensubtitlesApiKey: string
+  prowlarrUrl: string
+  prowlarrApiKey: string
+  prowlarrConfigured?: boolean
 }
+
+export type SearchHit = {
+  id: string
+  title: string
+  size: number
+  seeders: number
+  indexer: string
+}
+
+export type SearchResult =
+  | { ok: true; results: SearchHit[] }
+  | { ok: false; error: ApiError }
 
 export type TorrentStats = {
   infoHash: string
@@ -52,7 +82,29 @@ export type TorrentStats = {
   paused?: boolean
 }
 
+export type PlaybackClock = {
+  infoHash: string
+  fileIndex: number
+  actualStart: number
+  requested: number
+}
+
 export type PlaybackMode = 'direct' | 'transcode'
+
+export type PlaybackDelivery = 'direct' | 'remux' | 'transcode'
+
+export type SubtitleCue = {
+  start: number
+  end: number
+  text: string
+}
+
+export type SubtitlePayload = {
+  infoHash: string
+  fileIndex: number
+  label: string
+  cues: SubtitleCue[]
+}
 
 export type AddTorrentResult =
   | {
@@ -70,6 +122,7 @@ export type SelectFileResult =
   | {
       ok: true
       mode: PlaybackMode
+      delivery?: PlaybackDelivery
       streamUrl: string
       duration: number | null
     }
@@ -80,10 +133,14 @@ export type ProgressPayload = {
   fileIndex: number
   currentTime: number
   duration: number
+  season?: number | null
+  episode?: number | null
 }
 
 export interface DesktopApi {
   addTorrent(input: string): Promise<AddTorrentResult>
+  searchReleases(query: string): Promise<SearchResult>
+  openSearchResult(id: string): Promise<AddTorrentResult>
   selectFile(infoHash: string, fileIndex: number): Promise<SelectFileResult>
   removeTorrent(infoHash: string): Promise<{ ok: boolean; error?: ApiError }>
   pickTorrentFile(): Promise<
@@ -99,6 +156,7 @@ export interface DesktopApi {
   getWatchlist(): Promise<string[]>
   toggleWatchlist(infoHash: string): Promise<string[]>
   getSettings(): Promise<Settings>
+  getPhoneLinks(): Promise<string[]>
   updateSettings(partial: Partial<Settings>): Promise<Settings>
   saveProgress(payload: ProgressPayload): Promise<void>
   flushProgress(payload: ProgressPayload): void
@@ -106,6 +164,11 @@ export interface DesktopApi {
   onTorrentError(
     listener: (payload: { infoHash: string; error: ApiError }) => void,
   ): () => void
+  onLibraryUpdated(
+    listener: (payload: { infoHash: string; entry: LibraryEntry }) => void,
+  ): () => void
+  onSubtitles(listener: (payload: SubtitlePayload) => void): () => void
+  onPlaybackClock(listener: (payload: PlaybackClock) => void): () => void
 }
 
 declare global {
