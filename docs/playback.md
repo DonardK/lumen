@@ -26,7 +26,7 @@ Direct play sets `video.currentTime`. The browser asks for the byte range.
 
 Remux and transcode cannot do that. ffmpeg is pointed at the local torrent HTTP URL, with `-ss` before `-i`, so it range-requests that timestamp instead of reading the file from the start of a pipe. Copied streams also get `-noaccurate_seek` so audio and video start on the same keyframe. `-rw_timeout` is 8 seconds. Reconnect is off, because retrying a missing torrent piece waits forever.
 
-The player remembers an `offset` and shows `offset + currentTime`, because the new fragment starts at zero while the movie clock does not. Volume and playback rate are applied again after the new source loads.
+The desktop stream uses `-copyts -start_at_zero` and the `frag_discont` movflag, as Jellyfin does, so each new fragment keeps the movie's own timestamps and `currentTime` is the real movie time, even when a copied seek lands on an earlier keyframe. The player shows the requested time until the new source reports a time above zero. The phone's HLS stream still starts at zero, so the phone player keeps an `offset` and shows `offset + currentTime`. Volume and playback rate are applied again after the new source loads.
 
 A seek must not kill the ffmpeg process that just replaced the old one. The previous HTTP request closes after the new one starts. The transcode server only stops a process if it is still the active command for that file.
 

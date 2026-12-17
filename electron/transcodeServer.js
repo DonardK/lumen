@@ -239,6 +239,22 @@ function watchMediaStart(command, seek, infoHash, fileIndex, emit) {
   })
 }
 
+// Keep the movie's own timestamps after a seek (as Jellyfin does). With
+// frag_discont the browser then reports currentTime as real movie time,
+// so subtitles never depend on guessing where the keyframe landed.
+const DESKTOP_MP4_OPTIONS = [
+  '-copyts',
+  '-start_at_zero',
+  '-movflags',
+  'frag_keyframe+empty_moov+default_base_moof+frag_discont',
+  '-frag_duration',
+  '500000',
+  '-max_muxing_queue_size',
+  '1024',
+  '-avoid_negative_ts',
+  'make_non_negative',
+]
+
 function ignoredFfmpegError(error) {
   const message = String(error?.message || error || '')
   return /killed|sigkill|sigint|output stream closed|premature close|ffmpeg was killed/i.test(
@@ -766,18 +782,7 @@ class TranscodeServer {
     )
     command.inputOptions(inputOptions)
 
-    const outputOptions = [
-      '-movflags',
-      'frag_keyframe+empty_moov+default_base_moof',
-      '-frag_duration',
-      '500000',
-      '-max_muxing_queue_size',
-      '1024',
-      '-avoid_negative_ts',
-      'make_zero',
-      '-map',
-      '0:v:0',
-    ]
+    const outputOptions = [...DESKTOP_MP4_OPTIONS, '-map', '0:v:0']
     if (job.probe.audioCodec) outputOptions.push('-map', '0:a:0?')
     command.format('mp4').outputOptions(outputOptions)
 
@@ -803,7 +808,6 @@ class TranscodeServer {
     else if (job.probe.copyAudio) command.audioCodec('copy')
     else command.audioCodec('aac').audioBitrate('160k').outputOptions(['-ac', '2'])
 
-    watchMediaStart(command, seek, infoHash, fileIndex, this.onMediaStart)
     command.on('error', (error) => {
       if (ignoredFfmpegError(error)) return
       console.error('[ffmpeg]', error)
@@ -825,6 +829,7 @@ class TranscodeServer {
 }
 
 module.exports = {
+  DESKTOP_MP4_OPTIONS,
   TranscodeServer,
   getFfmpeg,
   parseHlsPath,

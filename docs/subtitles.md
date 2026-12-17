@@ -26,7 +26,7 @@ If the file on disk is complete, its OpenSubtitles hash is tried first. A hash h
 
 ## Timing
 
-Cue times are seconds from the start of the episode. Direct play compares them to `video.currentTime`. Remux and transcode compare them to the real start of the new fragment plus the fragment clock, because ffmpeg’s new response starts at zero. A copied seek lands on the previous keyframe, a few seconds before the requested time. The first ffmpeg progress line reports that gap as a negative `time=`, and the player moves the subtitle clock back to that frame. Do not add the offset again, and do not keep the previous fragment’s `currentTime` after the source changes.
+Cue times are seconds from the start of the episode. Direct play compares them to `video.currentTime`. Desktop remux and transcode also compare them to `video.currentTime`, because the stream keeps the movie's timestamps (see playback.md). Do not add an offset on desktop. On the phone, HLS starts at zero: a copied seek lands on the previous keyframe, the first ffmpeg progress line reports that gap as a negative `time=`, and the phone moves its subtitle clock back to that frame.
 
 ## Known gaps
 

@@ -238,6 +238,9 @@ export function VideoPlayer({
   const [hasFreezeFrame, setHasFreezeFrame] = useState(false)
 
   offsetRef.current = offset
+  // Desktop fMP4 keeps the movie's timestamps, so currentTime is movie time.
+  // Phone HLS restarts at zero and still needs the offset.
+  const absoluteClock = mode === 'transcode' && !isHlsPlaybackUrl(streamUrl)
   const displayTime = mode === 'transcode' ? offset + mediaTime : mediaTime
   const playbackDuration = mode === 'transcode' ? (knownDuration > 0 ? knownDuration : 0) : duration
   const buffered =
@@ -286,14 +289,14 @@ export function VideoPlayer({
   }, [displayTime, playbackDuration, offset, mode, onNextEpisode])
 
   useEffect(() => {
-    if (mode !== 'transcode' || !mediaClock) return
+    if (mode !== 'transcode' || !mediaClock || absoluteClock) return
     if (activeFileIndex != null && Number(mediaClock.fileIndex) !== Number(activeFileIndex)) return
     // The ffmpeg report can arrive before React stores the seek. Compare it
     // to the target recorded in the seek itself, not to rendered state.
     if (Math.abs(seekTargetRef.current - mediaClock.requested) > 0.35) return
     setOffset(mediaClock.actualStart)
     setSubsArmed(true)
-  }, [mediaClock, mode, activeFileIndex, seekId])
+  }, [mediaClock, mode, activeFileIndex, seekId, absoluteClock])
 
   useEffect(() => {
     if (subsArmed || mode !== 'transcode') return
@@ -491,8 +494,15 @@ export function VideoPlayer({
   }
 
   function acceptFragmentTime(raw: number) {
-    fragmentBase.current = raw > 1 ? raw : 0
     fragmentReady.current = true
+    if (absoluteClock) {
+      fragmentBase.current = 0
+      setOffset(0)
+      setSubsArmed(true)
+      setMediaTime(raw)
+      return
+    }
+    fragmentBase.current = raw > 1 ? raw : 0
     setMediaTime(Math.max(0, raw - fragmentBase.current))
   }
 
@@ -504,6 +514,11 @@ export function VideoPlayer({
       return
     }
     if (!fragmentReady.current) {
+      // A new src reads 0 until the first fragment lands at its real time.
+      if (absoluteClock) {
+        if (raw > 0.5 || seekTargetRef.current < 0.25) acceptFragmentTime(raw)
+        return
+      }
       const previous = timeAtSeek.current
       if (raw < 1 || (previous > 1 && raw + 0.25 < previous)) acceptFragmentTime(raw)
       return
@@ -706,7 +721,8 @@ export function VideoPlayer({
         onPlaying={(event) => {
           const raw = event.currentTarget.currentTime
           if (mode === 'transcode' && !fragmentReady.current && Number.isFinite(raw)) {
-            acceptFragmentTime(raw)
+            if (absoluteClock) noteMediaTime(event.currentTarget)
+            else acceptFragmentTime(raw)
           }
           releaseFreezeFrame()
           setIsWaiting(false)

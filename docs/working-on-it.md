@@ -23,7 +23,7 @@ Read [Purpose](purpose.md) before adding a feature. The owner is one person watc
 - Letting the last-watched episode number override `S01E02` in the file name.
 - Searching OpenSubtitles with only the show id.
 - Using the most-downloaded subtitle when it is a different resolution or codec.
-- Keeping the requested seek time as the subtitle clock after a copied seek. The picture starts on the previous keyframe, and captions run ahead of it.
+- Removing `-copyts`, `-start_at_zero` or `frag_discont` from the desktop stream. Electron then counts from zero again, and captions drift by the keyframe gap after every seek.
 - A white poster placeholder.
 - Replacing the DHT bootstrap with WebTorrent’s default. `router.bittorrent.com` and `router.utorrent.com` no longer answer, so every magnet reports no peers. Keep `dht.libtorrent.org`.
 

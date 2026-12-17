@@ -133,4 +133,30 @@
   body {
     @apply bg-background text-foreground;
   }
+
+  /* Slim glass scrollbar. No scrollbar-color here: Chromium ignores these
+     ::-webkit-scrollbar rules when it is set. */
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-button {
+    display: none;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height: 40px;
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background: oklch(0.97 0.004 265 / 16%) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: oklch(0.97 0.004 265 / 30%);
+  }
+  ::-webkit-scrollbar-thumb:active {
+    background-color: var(--primary);
+  }
 }
